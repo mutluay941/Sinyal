@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Sinyal">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Vadeli sinyal tarayıcı</title>
+<style>
+:root{--bg:#14202b;--card:#1b2b38;--tx:#e8eef2;--mu:#8aa0b0;--long:#5cc9a0;--short:#f08a7e;--line:#2a3d4d}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif;max-width:1400px;margin-inline:auto}
+h1{font-size:22px;margin:0 0 4px}
+#st,.note{color:var(--mu);font-size:13px}
+.bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:14px 0}
+input[type=range]{accent-color:var(--long)}
+.wrap{overflow-x:auto;background:var(--card);border-radius:8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mu);font-weight:500}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#223646}
+.l{color:var(--long)}.s{color:var(--short)}.x{opacity:.5}
+#tv{margin-top:16px;border-radius:8px;overflow:hidden}
+.empty{padding:20px;color:var(--mu);text-align:left;white-space:normal}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}button.on{background:var(--long);color:#0c1a14}
+#over{position:fixed;inset:0;background:var(--bg);padding:16px;z-index:9;overflow:auto}#over[hidden]{display:none}#ticker{margin-bottom:12px;min-height:46px}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+main,aside{min-width:0}
+@media(max-width:600px){button,select{min-height:42px}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}th,td{padding:10px 8px;font-size:13px}}
+</style>
+<div id="ticker"></div>
+<h1>Vadeli sinyal tarayıcı</h1>
+<div class="bar"><button id="m1" class="on" onclick="mode('scalp')">Scalp (5 dk + 15 dk)</button><button id="m2" onclick="mode('mid')">Orta vade (1 sa + 4 sa)</button></div>
+<div id="st">Başlıyor…</div>
+<div class="grid"><main>
+<div class="bar">
+  <label><input id="srf" type="checkbox" checked onchange="draw()"> Güçlü S/R engeli olanları ele</label>
+  <label>En düşük test başarısı: <b id="tv-val">70</b>%
+    <input id="thr" type="range" min="50" max="90" value="70" oninput="draw()"></label>
+  <label><input id="all" type="checkbox" onchange="draw()"> Eşiği geçmeyenleri de göster</label>
+  <label><input id="cf" type="checkbox" checked onchange="draw()"> Diğer borsaların çoğu aynı yönü onaylasın</label>
+  <label><input id="ml" type="checkbox" onchange="draw()"> Öğrenen modelin olasılığı en az %<b id="mlv">50</b> <input id="mlmin" type="range" min="30" max="80" value="50" oninput="draw()"></label>
+  <button onclick="load()">Şimdi tara</button>
+  <button onclick="runSim()">Son 30 gün simülasyonu (1.000 $)</button>
+</div>
+<div class="wrap"><table>
+  <thead><tr><th>Coin</th><th>Yön</th><th>Fiyat</th><th>Stop</th><th>Hedef</th><th>Test başarısı</th><th>İşlem</th><th>Net / işlem</th><th>Onay</th><th>ML</th><th>S/R</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+<div id="mlinfo" class="note" style="margin-top:12px"></div>
+<div id="jr" class="note" style="margin-top:8px"></div>
+<div id="sim" class="note" style="margin-top:16px"></div>
+<div id="tv"></div>
+<div id="tfs" class="bar"></div>
+<div id="sr"></div>
+<p class="note">Maliyet filtresi: hedef mesafesi işlem maliyetinin 3 katından küçük sinyaller elenir. Rejim filtresi: sinyal yalnızca üst zaman dilimi (scalp: 15 dk, orta vade: 4 saat; yaklaşık hesap) trendi yönündeyse geçer. Test başarısı: ayarlar seçilirken görülmeyen son %40 veride, komisyon ve slippage düşülmüş sonuçtur. Geçmiş başarı gelecek kazancı garanti etmez; bu ekran yatırım tavsiyesi değildir. Sayfa yalnızca Binance (ana veri), Bybit, OKX, Gate.io ve Bitget’in (yön onayı) halka açık verisini okur, hiçbir anahtar veya emir yetkisi kullanmaz.</p>
+</main><aside><div class="bar"><b>Piyasa haberleri</b><button onclick="bigNews(true)">Geniş aç</button></div><div id="news"></div></aside></div>
+<div id="over" hidden><div class="bar"><button onclick="bigNews(false)">Kapat</button></div><div id="bign"></div></div>
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+const BASE="https://fapi.binance.com",TOP=25,BARS=1500,MIN_N=12,HOLD=48,FEE=0.001;
+let TF="5m",BAR=3e5,HTF=[27,63],gen=0; // mod ayarları
+const GRID=[[1,1.2],[1,1.5],[1.5,1.2],[1.5,1.5],[1.5,2]],guard={bad:0},OPT={reg:true,cost:true}; // reg: üst zaman dilimi trend filtresi, cost: hedef >= 3x maliyet
+const ema=(v,n)=>{const k=2/(n+1);let e=v[0];return v.map(x=>e=x*k+e*(1-k))};
+function rsi(c,n=14){const o=Array(c.length).fill(50);let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;o[i]=l==0?100:100-100/(1+g/l)}return o}
+function ind(H,L,C){const e26=ema(C,26),m=ema(C,12).map((a,i)=>a-e26[i]),sg=ema(m,9),h=m.map((a,i)=>a-sg[i]);
+  const tr=C.map((_,i)=>i?Math.max(H[i]-L[i],Math.abs(H[i]-C[i-1]),Math.abs(L[i]-C[i-1])):H[0]-L[0]);
+  return{e9:ema(C,9),e21:ema(C,21),h,r:rsi(C),a:ema(tr,14),e108:ema(C,HTF[0]),e252:ema(C,HTF[1])}}
+function sig(d,i,reg=OPT.reg){const{e9,e21,h,r,e108,e252,a}=d; // e108/e252 ~ 1 saatlik EMA9/21
+  const up=!reg||(e108[i]-e252[i]>.5*a[i]),dn=!reg||(e252[i]-e108[i]>.5*a[i]);
+  if(up&&e9[i]>e21[i]&&h[i]>0&&h[i]>h[i-1]&&r[i]>45&&r[i]<68)return 1;
+  if(dn&&e9[i]<e21[i]&&h[i]<0&&h[i]<h[i-1]&&r[i]>32&&r[i]<55)return -1;return 0}
+function plan(H,L,i,side,p,a,slm,rr){ // pivot destek/direnç + ATR
+  let s=-1e18,rs=1e18;
+  for(let j=Math.max(3,i-150);j<i-3;j++){
+    if(L[j]<p&&L[j]>s&&L[j]===Math.min(...L.slice(j-3,j+4)))s=L[j];
+    if(H[j]>p&&H[j]<rs&&H[j]===Math.max(...H.slice(j-3,j+4)))rs=H[j]}
+  const sup=s>-1e18?s:p-2*a,res=rs<1e18?rs:p+2*a;let sl,tp,risk;
+  if(side===1){sl=Math.max(Math.min(sup-.2*a,p-slm*a),p-3*a);risk=p-sl;tp=p+rr*risk;if(res>p+.8*risk)tp=Math.min(tp,res)}
+  else{sl=Math.min(Math.max(res+.2*a,p+slm*a),p+3*a);risk=sl-p;tp=p-rr*risk;if(sup<p-.8*risk)tp=Math.max(tp,sup)}
+  return[sl,tp]}
+function pnl(H,L,C,i,side,sl,tp){const p=C[i],end=Math.min(i+HOLD,C.length-1);if(end<=i)return null;
+  for(let j=i+1;j<=end;j++){ // aynı mumda ikisi de olursa stop sayılır
+    if(side===1){if(L[j]<=sl)return[(sl-p)/p-FEE,j];if(H[j]>=tp)return[(tp-p)/p-FEE,j]}
+    else{if(H[j]>=sl)return[(p-sl)/p-FEE,j];if(L[j]<=tp)return[(p-tp)/p-FEE,j]}}
+  return[side*(C[end]-p)/p-FEE,end]}
+function trd(D,sg,lo,hi,slm,rr,T){const{H,L,C,d}=D,out=[]; // tek pozisyon, çakışma yok
+  for(let i=lo;i<hi;i++){if(!sg[i])continue;const[sl,tp]=plan(H,L,i,sg[i],C[i],d.a[i],slm,rr);
+    if(OPT.cost&&Math.abs(tp-C[i])/C[i]<3*FEE)continue; // maliyet filtresi
+    const r=pnl(H,L,C,i,sg[i],sl,tp);
+    if(r){out.push([T?T[r[1]]:r[1],r[0],Math.min(10/(Math.abs(C[i]-sl)/C[i]),10000),i,sl,tp]);i=r[1]}} // [çıkış, getiri, pozisyon büyüklüğü $]
+  return out}
+const bt=(...a)=>trd(...a).map(x=>x[1]);
+const st=x=>({n:x.length,win:x.length?x.filter(v=>v>0).length/x.length:0,avg:x.length?x.reduce((a,b)=>a+b,0)/x.length*100:0});
+function analyze(sym,k){
+  k=k.slice(0,-1);const H=k.map(x=>+x[2]),L=k.map(x=>+x[3]),C=k.map(x=>+x[4]),T=k.map(x=>+x[0]);
+  if(C.length<300||C.some(v=>!isFinite(v)||v<=0)||H.some((h,i)=>h<L[i])){guard.bad++;return null} // bozuk veri
+  const d=ind(H,L,C),sg=C.map((_,i)=>i>300?sig(d,i):0),D={H,L,C,d},cut=Math.floor(C.length*.6),last=C.length-1;
+  const sum=g=>bt(D,sg,300,cut,...g).reduce((a,b)=>a+b,0);
+  const best=GRID.reduce((b,g)=>sum(g)>sum(b)?g:b); // ilk %60'ta seç, son %40'ta test et
+  const oos=st(bt(D,sg,cut,last-HOLD,...best)),s=sg[last];
+  const row={sym,price:C[last],side:s,oos,ok:oos.n>=MIN_N&&oos.avg>0,t:T[last]+BAR,
+    exs:trd(D,sg,300,last-HOLD,...best).map(q=>({x:feat(d,C,T,q[3],sg[q[3]],best[0],best[1],q[4],q[5]),y:q[1]>0?1:0,part:q[3]<cut?0:1}))};
+  if(s){[row.sl,row.tp]=plan(H,L,last,s,C[last],d.a[last],...best);row.x=feat(d,C,T,last,s,best[0],best[1],row.sl,row.tp);if(OPT.cost&&Math.abs(row.tp-C[last])/C[last]<3*FEE)row.side=0}
+  return row}
+function feat(d,C,T,i,side,slm,rr,sl,tp){const a=d.a[i],p=C[i],w=2*Math.PI*(T[i]/36e5%24)/24; // yöne göre normalize özellikler
+  return[side*(d.r[i]-50)/50,side*d.h[i]/a,side*(d.e9[i]-d.e21[i])/a,side*(d.e108[i]-d.e252[i])/a,a/p*100,side*(p-C[i-12])/a,Math.abs(tp-p)/a,Math.abs(p-sl)/a,slm,rr,Math.sin(w),Math.cos(w)]}
+const prob=(w,z)=>{let s=w[z.length];for(let j=0;j<z.length;j++)s+=w[j]*z[j];return 1/(1+Math.exp(-s))};
+const predict=(M,x)=>prob(M.w,x.map((v,j)=>(v-M.mu[j])/M.sd[j]));
+function fit(X,Y){const m=X[0].length,N=X.length,mu=Array(m).fill(0),sd=Array(m).fill(0); // standartlaştır + lojistik regresyon (L2)
+  X.forEach(x=>x.forEach((v,j)=>mu[j]+=v/N));X.forEach(x=>x.forEach((v,j)=>sd[j]+=(v-mu[j])**2/N));sd.forEach((v,j)=>sd[j]=Math.sqrt(v)||1);
+  const Z=X.map(x=>x.map((v,j)=>(v-mu[j])/sd[j])),w=Array(m+1).fill(0);
+  for(let e=0;e<300;e++){const g=Array(m+1).fill(0);
+    for(let n=0;n<N;n++){const q=prob(w,Z[n])-Y[n];for(let j=0;j<m;j++)g[j]+=q*Z[n][j];g[m]+=q}
+    for(let j=0;j<=m;j++)w[j]-=.3*(g[j]/N+(j<m?.01*w[j]:0))}
+  return{w,mu,sd}}
+const auc=(p,y)=>{let s=0,n1=0,n0=0;for(let i=0;i<p.length;i++){if(y[i]){n1++;for(let j=0;j<p.length;j++)if(!y[j])s+=p[i]>p[j]?1:p[i]===p[j]?.5:0}else n0++}return n1&&n0?s/(n1*n0):null};
+function learn(rows,extra){ // havuzlanmış örnekler: ilk %60 eğitim, son %40 test (zaman sırasına göre)
+  const E=rows.flatMap(r=>r.exs||[]).concat(extra).filter(e=>e.x.every(isFinite)),tr=E.filter(e=>e.part===0),te=E.filter(e=>e.part===1);
+  if(tr.length<80||te.length<30||!tr.some(e=>e.y)||tr.every(e=>e.y))return null;
+  const M=fit(tr.map(e=>e.x),tr.map(e=>e.y)),pt=te.map(e=>predict(M,e.x)),yt=te.map(e=>e.y);
+  rows.forEach(r=>{if(r.x&&r.x.every(isFinite))r.p=predict(M,r.x)});
+  return{n:tr.length,nt:te.length,base:yt.reduce((a,b)=>a+b,0)/yt.length,auc:auc(pt,yt),pt,yt}}
+const TFS=[["1m","1","1 dk"],["5m","5","5 dk"],["15m","15","15 dk"],["1h","60","1 saat"],["4h","240","4 saat"],["12h","720","12 saat"],["1d","D","1 gün"],["1w","W","1 hafta"]];
+function srPrep(k){const H=k.map(x=>+x[2]),L=k.map(x=>+x[3]),C=k.map(x=>+x[4]),V=k.map(x=>+x[5]),T=k.map(x=>+x[0]);
+  const a=ema(C.map((c,i)=>i?Math.max(H[i]-L[i],Math.abs(H[i]-C[i-1]),Math.abs(L[i]-C[i-1])):H[0]-L[0]),14);
+  const piv=[];for(let j=20;j<C.length-5;j++){const rv=V[j]/(V.slice(j-20,j).reduce((s,v)=>s+v,0)/20||1);
+    if(H[j]===Math.max(...H.slice(j-5,j+6)))piv.push({j,p:H[j],rv});if(L[j]===Math.min(...L.slice(j-5,j+6)))piv.push({j,p:L[j],rv})}
+  return{H,L,C,T,a,piv}}
+function zones(D,t){ // yalnızca t anında bilinen pivotlar; yakın olanlar tek bölge
+  const z=[];for(const q of D.piv.filter(q=>q.j<=t-5&&q.j>t-400).sort((x,y)=>x.p-y.p)){const l=z[z.length-1];
+    if(l&&q.p-l.p<=.5*D.a[t]){l.p=(l.p*l.n+q.p)/(l.n+1);l.rv=(l.rv*l.n+q.rv)/(l.n+1);l.n++;l.j=Math.max(l.j,q.j)}else z.push({p:q.p,rv:q.rv,n:1,j:q.j})}
+  return z.map(q=>({...q,strong:q.n*q.rv>=2.5,x:[Math.log(q.n),q.rv,Math.log(t-q.j+1)]}))}
+function srExamples(D,key){const out={},{H,L,C,a,T}=D; // öğrenme verisi: bölge test edildiğinde tuttu mu?
+  for(let t=120;t<C.length-80;t+=20)for(const z of zones(D,t)){if(Math.abs(z.p-C[t])>3*a[t])continue;const sup=z.p<C[t]?1:-1;
+    let i=t+1;while(i<t+60&&!(sup>0?L[i]<=z.p+.2*a[t]:H[i]>=z.p-.2*a[t]))i++;if(i>=t+60)continue;
+    for(let j=i;j<i+20;j++){const m=sup*(C[j]-z.p);if(m<-.5*a[t]){out[key+T[i]+sup]={t:T[i],x:[...z.x,sup],y:0};break}if(m>=a[t]){out[key+T[i]+sup]={t:T[i],x:[...z.x,sup],y:1};break}}}
+  return out}
+function srTrain(store){const E=Object.values(store).sort((a,b)=>a.t-b.t),cut=Math.floor(E.length*.7),tr=E.slice(0,cut),te=E.slice(cut);
+  if(tr.length<80||!tr.some(e=>e.y)||tr.every(e=>e.y))return null;const M=fit(tr.map(e=>e.x),tr.map(e=>e.y));
+  return{M,n:E.length,auc:auc(te.map(e=>predict(M,e.x)),te.map(e=>e.y))}}
+function simulate(coins,thr){ // son 30 gün, işlem başı risk 10 $ (%1), en çok 10x kaldıraç, bileşik büyüme yok
+  const MONTH=TF==="5m"?8640:720,STEP=MONTH/15,out=[];
+  for(const reg of[true,false]){
+    OPT.reg=OPT.cost=reg;const A=[],B=[];
+    for(const c of coins){
+      const d=ind(c.H,c.L,c.C),sg=c.C.map((_,i)=>i>300?sig(d,i):0),D={H:c.H,L:c.L,C:c.C,d},base=c.C.length-2-HOLD-MONTH;
+      for(let s=base;s<base+MONTH;s+=STEP){ // ayarlar 2 günde bir, yalnızca geçmiş veriyle yeniden seçilir
+        const sm=g=>bt(D,sg,s-1200,s-600,...g).reduce((a,b)=>a+b,0);
+        const best=GRID.reduce((b,g)=>sm(g)>sm(b)?g:b),o=st(bt(D,sg,s-600,s-HOLD,...best)),tr=trd(D,sg,s,s+STEP,...best,c.T);
+        B.push(...tr);if(o.n>=MIN_N&&o.avg>0&&o.win>=thr)A.push(...tr)}}
+    out.push([reg,A,B])}
+  OPT.reg=OPT.cost=true;return out}
+function summ(tr){tr=tr.slice().sort((a,b)=>a[0]-b[0]);let e=0,pk=0,dd=0,w=0,mn=0;
+  for(const[,f,n]of tr){e+=f*n;if(f>0)w++;pk=Math.max(pk,e);dd=Math.max(dd,pk-e);mn=Math.min(mn,e)}
+  return{n:tr.length,end:1000+e,win:tr.length?w/tr.length:0,fee:tr.reduce((a,t)=>a+t[2]*FEE,0),dd,ruin:1000+mn<=0}}
+function quick(k){const H=k.map(x=>+x[2]),L=k.map(x=>+x[3]),C=k.map(x=>+x[4]);
+  if(C.length<150||C.some(v=>!isFinite(v)||v<=0)||H.some((h,i)=>h<L[i]))return null;
+  const d=ind(H,L,C);return{side:sig(d,C.length-1,false),price:C[C.length-1]}}
+const EX={ // yön onayı için ek borsalar (halka açık veri, anahtarsız)
+  Bybit:{url:s=>`https://api.bybit.com/v5/market/kline?category=linear&symbol=${s}&interval=${TF==="5m"?5:60}&limit=300`,parse:j=>j.result.list.slice().reverse().slice(0,-1)},
+  OKX:{url:s=>`https://www.okx.com/api/v5/market/candles?instId=${s.replace(/USDT$/,"")}-USDT-SWAP&bar=${TF==="5m"?"5m":"1H"}&limit=300`,parse:j=>j.data.filter(x=>x[8]==="1").reverse()},
+  Gate:{url:s=>`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${s.replace(/USDT$/,"_USDT")}&interval=${TF}&limit=300`,parse:j=>j.map(x=>[x.t,x.o,x.h,x.l,x.c]).sort((a,b)=>a[0]-b[0]).slice(0,-1)},
+  Bitget:{url:s=>`https://api.bitget.com/api/v2/mix/market/candles?symbol=${s}&granularity=${TF==="5m"?"5m":"1H"}&limit=300&productType=usdt-futures`,parse:j=>j.data.map(x=>x.slice(0,5)).sort((a,b)=>a[0]-b[0]).slice(0,-1)}};
+//UI
+let rows=[],ts=0,err=null,exs={},model=null,J=[];
+try{J=JSON.parse(localStorage.getItem("trader_journal_v1")||"[]")}catch(e){}
+const jsave=()=>{try{localStorage.setItem("trader_journal_v1",JSON.stringify(J.slice(-400)))}catch(e){}};
+const $=id=>document.getElementById(id);
+const f=x=>x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4);
+const get=async p=>{const r=await fetch(BASE+p);if(!r.ok)throw Error("HTTP "+r.status);return r.json()};
+let SR={},srM=null,sel=null,selTf="5m";
+try{SR=JSON.parse(localStorage.getItem("trader_sr_v1")||"{}")}catch(e){}
+async function srGet(sym,tf){const k=(await get(`/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=1000`)).filter(x=>x[6]<Date.now());
+  const D=srPrep(k);Object.assign(SR,srExamples(D,sym+tf));
+  const keys=Object.keys(SR);if(keys.length>3000)keys.sort((a,b)=>SR[a].t-SR[b].t).slice(0,keys.length-3000).forEach(x=>delete SR[x]);
+  try{localStorage.setItem("trader_sr_v1",JSON.stringify(SR))}catch(e){}
+  srM=srTrain(SR);const t=D.C.length-1;return{price:D.C[t],z:D.C.length>130?zones(D,t):[]}}
+async function srCheck(r){r.blk="";for(const tf of(TF==="5m"?["5m","15m"]:["1h","4h"])){try{const{z}=await srGet(r.sym,tf),lim=r.price+.8*(r.tp-r.price);
+  if(z.some(q=>q.strong&&(r.side>0?q.p>r.price&&q.p<lim:q.p<r.price&&q.p>lim))){r.blk=TFS.find(x=>x[0]===tf)[2];return}}catch(e){}}}
+function chart(s,tf=selTf){sel=s;selTf=tf;const c=TFS.find(x=>x[0]===tf);$("tv").innerHTML="";
+  if(window.TradingView)new TradingView.widget({container_id:"tv",symbol:"BINANCE:"+s+".P",interval:c[1],theme:"dark",width:"100%",height:420,locale:"tr"});
+  $("tfs").innerHTML=TFS.map(x=>`<button class="${x[0]===tf?"on":""}" onclick="chart('${s}','${x[0]}')">${x[2]}</button>`).join("");
+  $("sr").textContent="Seviyeler hesaplanıyor…";showSR()}
+async function showSR(){const s=sel,tf=selTf;if(!s)return;try{const{price,z}=await srGet(s,tf);if(s!==sel||tf!==selTf)return;
+  const row=(q,n)=>`<tr><td class="${n==="Destek"?"l":"s"}">${n}</td><td>${f(q.p)}</td><td>${((q.p/price-1)*100).toFixed(2)}%</td><td>${q.strong?"Güçlü":"Zayıf"}</td><td>${q.n}</td><td>${q.rv.toFixed(1)}x</td><td>${srM?(predict(srM.M,[...q.x,q.p<price?1:-1])*100).toFixed(0)+"%":"–"}</td></tr>`;
+  $("sr").innerHTML=`<div class="wrap"><table><thead><tr><th>${s} ${TFS.find(x=>x[0]===tf)[2]}</th><th>Seviye</th><th>Uzaklık</th><th>Güç</th><th>Temas</th><th>Hacim</th><th>Tutma tahmini</th></tr></thead><tbody>${z.filter(q=>q.p>price).slice(0,3).reverse().map(q=>row(q,"Direnç")).join("")}${z.filter(q=>q.p<=price).slice(-3).reverse().map(q=>row(q,"Destek")).join("")}</tbody></table></div><p class="note">S/R ajanı: ${srM?`${srM.n} örnekten öğrendi, test AUC ${srM.auc==null?"–":srM.auc.toFixed(2)} (0,5 = tahmin gücü yok)`:"öğrenmek için henüz yeterli örnek yok"}.</p>`}catch(e){$("sr").textContent="Seviyeler alınamadı: "+e.message}}
+function mode(m){const s=m==="scalp";TF=s?"5m":"1h";BAR=s?3e5:36e5;HTF=s?[27,63]:[36,84];selTf=TF;rows=[];model=null;$("sim").textContent="";
+  $("m1").className=s?"on":"";$("m2").className=s?"":"on";draw();if(sel)chart(sel);load()}
+function tvw(id,name,cfg){const el=$(id);el.innerHTML='<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div>';
+  const s=document.createElement("script");s.src=`https://s3.tradingview.com/external-embedding/embed-widget-${name}.js`;s.async=true;s.innerHTML=JSON.stringify(cfg);el.firstChild.appendChild(s)}
+const news=h=>({feedMode:"all_symbols",colorTheme:"dark",displayMode:"regular",width:"100%",height:h,locale:"tr"});
+function bigNews(open){$("over").hidden=!open;if(open)tvw("bign","timeline",news(Math.round(innerHeight*.82)))}
+async function settle(j){ // kâğıt işlem: giriş sonrası mumlara bakıp sonucu belirle
+  const k=(await get(`/fapi/v1/klines?symbol=${j.s}&interval=${j.tf||"5m"}&startTime=${j.t}&limit=${HOLD}`)).filter(x=>x[6]<Date.now());
+  const hit=k.some(x=>j.d===1?(+x[3]<=j.sl||+x[2]>=j.tp):(+x[2]>=j.sl||+x[3]<=j.tp));
+  if(!hit&&k.length<HOLD)return;
+  const r=pnl([j.p,...k.map(x=>+x[2])],[j.p,...k.map(x=>+x[3])],[j.p,...k.map(x=>+x[4])],0,j.d,j.sl,j.tp);
+  j.v=r[0];j.y=r[0]>0?1:0;j.done=true}
+async function jr(rows){
+  for(const j of J.filter(x=>!x.done).slice(0,12)){try{await settle(j)}catch(e){}}
+  for(const x of rows)if(x.side&&x.x&&okf(x)&&!J.some(j=>j.s===x.sym&&j.d===x.side&&j.tf===TF&&Date.now()-j.t<BAR*12))J.push({tf:TF,s:x.sym,d:x.side,t:x.t,p:x.price,sl:x.sl,tp:x.tp,x:x.x});
+  jsave();jstat()}
+function jstat(){const d=J.filter(x=>x.done),w=d.filter(x=>x.y).length;
+  $("jr").innerHTML=`Kâğıt işlem günlüğü: ${J.length} sinyal, ${d.length} sonuçlanan${d.length?`, kazanan %${(w/d.length*100).toFixed(0)}, işlem başı ortalama net %${(d.reduce((a,x)=>a+x.v,0)/d.length*100).toFixed(2)}`:""}. Tarayıcıda saklanır; sayfa kapalıyken sinyal toplanmaz. <button onclick="J=[];jsave();jstat()">Günlüğü sıfırla</button>`}
+async function onayla(row){let agree=0,seen=0;
+  await Promise.all(Object.entries(EX).map(async([id,e])=>{
+    try{const r=await fetch(e.url(row.sym));if(!r.ok)throw 0;const q=quick(e.parse(await r.json()));
+      if(!q)throw 0;if(Math.abs(q.price/row.price-1)>.005){guard.bad++;throw 0} // borsalar arası fiyat sapması: veri reddedilir
+      exs[id][0]++;seen++;if(q.side===row.side)agree++}catch(_){exs[id][1]++}}));
+  row.agree=agree;row.seen=seen}
+async function load(){const g=++gen;
+  $("st").textContent="Taranıyor, yaklaşık 20 saniye…";exs=Object.fromEntries(Object.keys(EX).map(k=>[k,[0,0]]));
+  try{
+    const tk=(await get("/fapi/v1/ticker/24hr")).filter(x=>x.symbol.endsWith("USDT")&&!x.symbol.includes("_")).sort((a,b)=>b.quoteVolume-a.quoteVolume).slice(0,TOP),out=[];
+    for(let i=0;i<tk.length;i+=5)await Promise.all(tk.slice(i,i+5).map(async x=>{
+      try{const r=analyze(x.symbol,await get(`/fapi/v1/klines?symbol=${x.symbol}&interval=${TF}&limit=${BARS}`));if(r){if(r.side){await onayla(r);await srCheck(r)}out.push(r)}}catch(e){guard.bad++}}));
+    if(g!==gen)return;rows=out;ts=Date.now();err=null;model=learn(rows,J.filter(x=>x.done&&(x.tf||"5m")===TF).map(x=>({x:x.x,y:x.y,part:0})));await jr(rows);
+    $("st").textContent="Son tarama "+new Date(ts).toLocaleTimeString("tr")+". Reddedilen bozuk veri: "+guard.bad+". Onay borsaları: "+Object.entries(exs).map(([k,v])=>k+" "+v[0]+"/"+(v[0]+v[1])).join(", ")+(Object.values(exs).some(v=>v[1]&&!v[0])?" (ulaşılamayan borsa onaya sayılmaz)":"");
+  }catch(e){err=e.message;$("st").textContent="Binance’e ulaşılamadı ("+err+"). VPN, ülke engeli veya internet bağlantısını kontrol et."}
+  draw()}
+const okf=x=>(!$("srf").checked||!x.blk)&&x.ok&&x.oos.win>=+$("thr").value/100&&(!$("cf").checked||!x.seen||x.agree*2>x.seen)&&(!$("ml").checked||!model||(x.p!=null&&x.p>=+$("mlmin").value/100));
+function info(){const m=model,el=$("mlinfo");$("mlv").textContent=$("mlmin").value;
+  if(!m){el.textContent="Öğrenen model: henüz yeterli örnek yok (en az 80 eğitim ve 30 test örneği gerekir).";return}
+  const t=+$("mlmin").value/100,s=m.pt.map((p,i)=>p>=t?m.yt[i]:null).filter(v=>v!==null),sw=s.length?s.reduce((a,b)=>a+b,0)/s.length:0;
+  el.textContent=`Öğrenen model (lojistik regresyon, ${m.n} eğitim, ${m.nt} test örneği). Görmediği test verisinde kazanma oranı genelde %${(m.base*100).toFixed(0)}, olasılığı ≥ %${$("mlmin").value} olanlarda %${(sw*100).toFixed(0)} (${s.length} örnek), AUC ${m.auc==null?"–":m.auc.toFixed(2)}. AUC 0,5 civarı modelin ayırt edemediği anlamına gelir. Filtreyi yalnızca seçilenlerin oranı genelden belirgin yüksekse aç. Test örnekleri coinler arası ilişkili olduğu için gerçek örnek sayısı görünenden azdır.`}
+function draw(){
+  const all=$("all").checked;
+  $("tv-val").textContent=$("thr").value;
+  info();const r=rows.filter(x=>x.side&&(all||okf(x))).sort((a,b)=>b.oos.win-a.oos.win);
+  $("rows").innerHTML=r.length?r.map(x=>{
+    const pass=okf(x);
+    return `<tr class="${pass?"":"x"}" onclick="chart('${x.sym}')"><td>${x.sym}</td><td class="${x.side>0?"l":"s"}">${x.side>0?"Long":"Short"}</td><td>${f(x.price)}</td><td>${f(x.sl)}</td><td>${f(x.tp)}</td><td>${(x.oos.win*100).toFixed(0)}%</td><td>${x.oos.n}</td><td>${x.oos.avg.toFixed(2)}%</td><td>${x.agree}/${x.seen}</td><td>${x.p==null?"–":(x.p*100).toFixed(0)+"%"}</td><td class="${x.blk?"s":"l"}">${x.blk?"Engel "+x.blk:"Temiz"}</td></tr>`}).join("")
+    :`<tr><td colspan="11" class="empty">${ts?"Şu an eşiği geçen sinyal yok. Bu normal: ekran yalnızca geçmiş testte tutan kurulumları gösterir. Eşiği düşürmek daha çok sinyal getirir ama güvenilirliği azaltır.":"İlk tarama bekleniyor."}</td></tr>`;
+}
+async function history(sym){ // son ~10.500 mum (7 sayfa)
+  let all=[],end="";
+  for(let p=0;p<(TF==="5m"?7:2);p++){const k=await get(`/fapi/v1/klines?symbol=${sym}&interval=${TF}&limit=1500${end}`);if(!k.length)break;all=k.concat(all);end="&endTime="+(k[0][0]-1)}
+  return all.slice(0,-1)}
+async function runSim(){
+  const el=$("sim");el.className="note";el.textContent="Geçmiş veri indiriliyor, yaklaşık 30–60 saniye…";
+  try{
+    const tk=(await get("/fapi/v1/ticker/24hr")).filter(x=>x.symbol.endsWith("USDT")&&!x.symbol.includes("_")).sort((a,b)=>b.quoteVolume-a.quoteVolume).slice(0,10),coins=[];
+    for(let i=0;i<tk.length;i+=3)await Promise.all(tk.slice(i,i+3).map(async x=>{
+      const k=await history(x.symbol),H=k.map(v=>+v[2]),L=k.map(v=>+v[3]),C=k.map(v=>+v[4]);
+      if(C.length>=1550+(TF==="5m"?8640:720)&&!C.some(v=>!isFinite(v)||v<=0)&&!H.some((h,j)=>h<L[j]))coins.push({H,L,C,T:k.map(v=>v[0])})}));
+    if(!coins.length)throw Error("yeterli geçmiş veri alınamadı");
+    el.textContent="Hesaplanıyor…";await new Promise(r=>setTimeout(r,30));
+    const thr=+$("thr").value,R=simulate(coins,thr/100),rows=[];
+    for(const[reg,A,B]of R)for(const[lab,tr]of[["eşikli (test ≥ %"+thr+")",A],["eşiksiz (her sinyal)",B]]){
+      const s=summ(tr);rows.push(`<tr><td>${reg?"Filtreler açık":"Filtreler kapalı"}, ${lab}</td><td class="${s.end>=1000?"l":"s"}">${s.ruin?"Tasfiye (0 $)":s.end.toFixed(0)+" $"}</td><td>${s.n}</td><td>${(s.win*100).toFixed(0)}%</td><td>${s.fee.toFixed(0)} $</td><td>${s.dd.toFixed(0)} $</td></tr>`)}
+    el.className="wrap";
+    el.innerHTML=`<table><thead><tr><th>Senaryo (başlangıç 1.000 $)</th><th>Son bakiye</th><th>İşlem</th><th>Kazanan</th><th>Maliyet</th><th>En büyük düşüş</th></tr></thead><tbody>${rows.join("")}</tbody></table><p class="note" style="padding:0 12px">${coins.length} coin, son 30 gün. İşlem başı risk 10 $ (%1), en çok 10x kaldıraç, maliyet %0,10, bileşik büyüme yok, ayarlar 2 günde bir yalnızca geçmiş veriyle seçildi. Bugünün hacimli coinleri seçildiği için sonuçlar olduğundan iyi görünebilir (seçilim yanlılığı). Geçmiş sonuç gelecek kazancı garanti etmez.</p>`;
+  }catch(e){el.className="note";el.textContent="Simülasyon başarısız: "+e.message}}
+
+tvw("ticker","ticker-tape",{colorTheme:"dark",locale:"tr",displayMode:"adaptive",symbols:[["OANDA:XAUUSD","Altın"],["OANDA:XAGUSD","Gümüş"],["BINANCE:BTCUSDT","BTC"],["BINANCE:ETHUSDT","ETH"],["BINANCE:BNBUSDT","BNB"],["NASDAQ:AAPL","Apple"],["NASDAQ:MSFT","Microsoft"],["NASDAQ:NVDA","Nvidia"],["NASDAQ:AMZN","Amazon"],["NASDAQ:TSLA","Tesla"]].map(([proName,title])=>({proName,title}))});
+tvw("news","timeline",news(640));setInterval(showSR,30000);
+jstat();load();setInterval(load,90000);
+</script>
